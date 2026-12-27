@@ -144,6 +144,7 @@ export async function handleCommand(interaction, client) {
       if (!claimMigration({ id: migrationId, guildId: guild.id, startedBy: interaction.user.id })) {
         throw new Error('This preview was already confirmed or is no longer available. Create a fresh preview.');
       }
+      const currentMembers = await guild.members.fetch();
       let added = 0;
       let skipped = 0;
       let failed = 0;
@@ -157,7 +158,7 @@ export async function handleCommand(interaction, client) {
       });
       for (const memberId of migration.summary.planned_member_ids) {
         try {
-          const member = await guild.members.fetch(memberId).catch(() => null);
+          const member = currentMembers.get(memberId);
           if (!member || member.roles.cache.has(role.id)) {
             skipped += 1;
           } else {
