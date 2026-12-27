@@ -2,13 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import { config } from './config.js';
 import { db, getLatestMigration, createMigration, getMigration, claimMigration, updateMigration } from './database.js';
-import { verifyDiscordMember, VerificationError } from './verification.js';
 
 const PERSONNEL_ROLE_NAME = 'BRAF Personnel';
 
 export const commandDefinitions = [
   new SlashCommandBuilder().setName('status').setDescription('Show BRAF Role Manager health and readiness.'),
-  new SlashCommandBuilder().setName('verify-roblox').setDescription('Check your RoWifi-linked Roblox account against BRAF group membership.'),
   new SlashCommandBuilder().setName('migration-status').setDescription('Show the latest BRAF role migration status (bot owner only).'),
   new SlashCommandBuilder().setName('migration-preview').setDescription('Preview adding BRAF Personnel to members (bot owner only).'),
   new SlashCommandBuilder().setName('migration-confirm').setDescription('Confirm a previously previewed personnel-role migration (bot owner only).')
@@ -53,7 +51,7 @@ export async function handleCommand(interaction, client) {
         '• Database: ' + (db.open ? 'Connected' : 'Unavailable'),
         '• Latest migration: ' + (latest ? latest.status : 'None recorded'),
         '• Personnel role migration: Preview and owner confirmation enabled',
-        '• Roblox verification: ' + (config.rowifiApiKey && config.robloxOpenCloudApiKey ? 'API keys configured; use /verify-roblox' : 'Not configured')
+        '• Automatic Roblox verification: ' + (config.rowifiApiKey && config.robloxOpenCloudApiKey ? 'Enabled for existing and new human members' : 'Not configured')
       ].join('\n'),
       flags: MessageFlags.Ephemeral
     });
@@ -61,37 +59,6 @@ export async function handleCommand(interaction, client) {
   }
 
 
-  if (interaction.commandName === 'verify-roblox') {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    try {
-      const guild = interaction.guild;
-      if (!guild) throw new Error('Use this command inside the BRAF server.');
-      const member = await guild.members.fetch(interaction.user.id);
-      const botMember = guild.members.me;
-      if (!botMember?.permissions.has('ManageRoles')) throw new Error('The bot is missing Manage Roles permission. No roles were changed.');
-      const verifiedRole = findUniqueRole(guild, 'Roblox Verified');
-      const unverifiedRole = findUniqueRole(guild, 'Unverified');
-      for (const role of [verifiedRole, unverifiedRole]) {
-        if (role.managed || role.position >= botMember.roles.highest.position) {
-          throw new Error('The bot role must be above both Roblox Verified and Unverified roles. No roles were changed.');
-        }
-      }
-      const result = await verifyDiscordMember(interaction.user.id);
-      if (result.isMember) {
-        if (!member.roles.cache.has(verifiedRole.id)) await member.roles.add(verifiedRole, 'RoWifi-linked account confirmed in BRAF group ' + config.robloxGroupId);
-        if (member.roles.cache.has(unverifiedRole.id)) await member.roles.remove(unverifiedRole, 'RoWifi-linked account confirmed in BRAF group ' + config.robloxGroupId);
-        await interaction.editReply('**Roblox verification successful.** Your RoWifi-linked account is in the BRAF group. Roblox Verified has been applied.');
-      } else {
-        if (!member.roles.cache.has(unverifiedRole.id)) await member.roles.add(unverifiedRole, 'RoWifi-linked account not found in BRAF group ' + config.robloxGroupId);
-        if (member.roles.cache.has(verifiedRole.id)) await member.roles.remove(verifiedRole, 'RoWifi-linked account not found in BRAF group ' + config.robloxGroupId);
-        await interaction.editReply('Your RoWifi-linked account was not found in the BRAF group. Unverified has been applied.');
-      }
-    } catch (error) {
-      const message = error instanceof VerificationError || error instanceof Error ? error.message : 'Unexpected verification error.';
-      await interaction.editReply('**Verification could not be completed.** ' + message);
-    }
-    return;
-  }
 
   if (interaction.commandName === 'migration-status') {
     if (!isOwner(interaction)) {
@@ -244,7 +211,8 @@ export async function handleCommand(interaction, client) {
         '• `/migration-confirm` — apply a saved preview (owner only)',
         '• `/help` — this command list',
         '',
-        'Verification API errors never cause role changes.'
+        'Roblox verification runs automatically for existing members and new human members. No verification command is required.',
+        'If RoWifi has no linked account or an API fails, verification roles are left unchanged.'
       ].join('\n'),
       flags: MessageFlags.Ephemeral
     });
