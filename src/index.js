@@ -1,12 +1,16 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { config } from './config.js';
-import { db, closeDatabase } from './database.js';
+import { db, closeDatabase, markInterruptedMigrations } from './database.js';
 import { handleCommand } from './commands.js';
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
 });
 let shuttingDown = false;
+const recoveredMigrations = markInterruptedMigrations();
+if (recoveredMigrations > 0) {
+  console.warn('[recovery] Marked ' + recoveredMigrations + ' interrupted migration(s) as failed. Run a fresh preview before retrying.');
+}
 
 client.once(Events.ClientReady, readyClient => {
   console.log('[ready] Logged in as ' + readyClient.user.tag);
