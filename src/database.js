@@ -31,6 +31,9 @@ const insertMigration = db.prepare(
 const selectMigration = db.prepare(
   'SELECT id, guild_id, status, started_by, created_at, updated_at, summary_json FROM role_migrations WHERE id = ? AND guild_id = ?'
 );
+const runningMigrations = db.prepare(
+  "SELECT id, guild_id, started_by, created_at, updated_at, summary_json FROM role_migrations WHERE status = 'running'"
+);
 const updateMigrationStatement = db.prepare(
   'UPDATE role_migrations SET status = ?, updated_at = ?, summary_json = ? WHERE id = ? AND guild_id = ?'
 );
@@ -68,6 +71,19 @@ export function claimMigration({ id, guildId, startedBy }) {
 export function updateMigration({ id, guildId, status, summary }) {
   updateMigrationStatement.run(status, new Date().toISOString(), JSON.stringify(summary), id, guildId);
   return getMigration(id, guildId);
+}
+
+export function markInterruptedMigrations() {
+  const rows = runningMigrations.all();
+  for (const row of rows) {
+    const current = decode(row);
+    const summary = {
+      ...(current?.summary || {}),
+      recovery_note: 'The bot restarted while this migration was running. The migration was marked failed. Run a new preview; already-assigned roles will be skipped.'
+    };
+    updateMigrationStatement.run('failed', new Date().toISOString(), JSON.stringify(summary), row.id, row.guild_id);
+  }
+  return rows.length;
 }
 
 export function closeDatabase() {
