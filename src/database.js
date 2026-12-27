@@ -4,22 +4,21 @@ import path from 'node:path';
 import { config } from './config.js';
 
 fs.mkdirSync(path.dirname(config.databasePath), { recursive: true });
-
 export const db = new Database(config.databasePath);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
 db.exec([
-  'CREATE TABLE IF NOT EXISTS role_migrations (',
-  ' id TEXT PRIMARY KEY,',
-  ' guild_id TEXT NOT NULL,',
-  ' status TEXT NOT NULL CHECK (status IN (''preview'', ''running'', ''completed'', ''failed'', ''cancelled'')),',
-  ' started_by TEXT NOT NULL,',
-  ' created_at TEXT NOT NULL,',
-  ' updated_at TEXT NOT NULL,',
-  ' summary_json TEXT NOT NULL DEFAULT ''{}''',
-  ')',
-].join(''));
+  "CREATE TABLE IF NOT EXISTS role_migrations (",
+  " id TEXT PRIMARY KEY,",
+  " guild_id TEXT NOT NULL,",
+  " status TEXT NOT NULL CHECK (status IN ('preview', 'running', 'completed', 'failed', 'cancelled')),",
+  " started_by TEXT NOT NULL,",
+  " created_at TEXT NOT NULL,",
+  " updated_at TEXT NOT NULL,",
+  " summary_json TEXT NOT NULL DEFAULT '{}'",
+  ")"
+].join('\n'));
 
 db.exec('CREATE INDEX IF NOT EXISTS idx_role_migrations_guild_created ON role_migrations (guild_id, created_at DESC)');
 
