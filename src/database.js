@@ -31,7 +31,7 @@ const insertMigration = db.prepare(
 const selectMigration = db.prepare(
   'SELECT id, guild_id, status, started_by, created_at, updated_at, summary_json FROM role_migrations WHERE id = ? AND guild_id = ?'
 );
-const updateMigration = db.prepare(
+const updateMigrationStatement = db.prepare(
   'UPDATE role_migrations SET status = ?, updated_at = ?, summary_json = ? WHERE id = ? AND guild_id = ?'
 );
 
@@ -58,7 +58,7 @@ export function getMigration(id, guildId) {
 }
 
 export function updateMigration({ id, guildId, status, summary }) {
-  updateMigration.run(status, new Date().toISOString(), JSON.stringify(summary), id, guildId);
+  updateMigrationStatement.run(status, new Date().toISOString(), JSON.stringify(summary), id, guildId);
   return getMigration(id, guildId);
 }
 
