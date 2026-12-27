@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import { config } from './config.js';
-import { db, getLatestMigration, createMigration, getMigration, updateMigration } from './database.js';
+import { db, getLatestMigration, createMigration, getMigration, claimMigration, updateMigration } from './database.js';
 
 const PERSONNEL_ROLE_NAME = 'BRAF Personnel';
 
@@ -141,23 +141,37 @@ export async function handleCommand(interaction, client) {
       if (role.id !== migration.summary.role_id || role.managed || role.position >= me.roles.highest.position) {
         throw new Error('The role configuration or hierarchy changed since preview. Run migration-preview again.');
       }
-      updateMigration({ id: migrationId, guildId: guild.id, status: 'running', summary: migration.summary });
+      if (!claimMigration({ id: migrationId, guildId: guild.id, startedBy: interaction.user.id })) {
+        throw new Error('This preview was already confirmed or is no longer available. Create a fresh preview.');
+      }
       let added = 0;
       let skipped = 0;
       let failed = 0;
       const failures = [];
+      const processedMemberIds = [];
+      const saveProgress = status => updateMigration({
+        id: migrationId,
+        guildId: guild.id,
+        status,
+        summary: { ...migration.summary, added, skipped, failed, failures, processed_member_ids: processedMemberIds }
+      });
       for (const memberId of migration.summary.planned_member_ids) {
         try {
           const member = await guild.members.fetch(memberId).catch(() => null);
-          if (!member || member.roles.cache.has(role.id)) { skipped += 1; continue; }
-          await member.roles.add(role, 'BRAF Personnel migration confirmed by server owner');
-          added += 1;
+          if (!member || member.roles.cache.has(role.id)) {
+            skipped += 1;
+          } else {
+            await member.roles.add(role, 'BRAF Personnel migration confirmed by server owner');
+            added += 1;
+          }
         } catch (error) {
           failed += 1;
           if (failures.length < 10) failures.push(memberId + ': ' + (error instanceof Error ? error.message : 'Unknown error'));
         }
+        processedMemberIds.push(memberId);
+        saveProgress('running');
       }
-      const finalSummary = { ...migration.summary, added, skipped, failed, failures };
+      const finalSummary = { ...migration.summary, added, skipped, failed, failures, processed_member_ids: processedMemberIds };
       updateMigration({ id: migrationId, guildId: guild.id, status: failed ? 'failed' : 'completed', summary: finalSummary });
       await interaction.editReply({
         content: [
