@@ -1,16 +1,20 @@
 import 'dotenv/config';
 import path from 'node:path';
 
+// Public Discord identifiers; environment variables may override them.
+const DEFAULT_CLIENT_ID = '1586742881413111900';
+const DEFAULT_GUILD_ID = '1521789365326446715';
+const DEFAULT_OWNER_ID = '1365910249239740518';
+
 function required(name) {
   const value = process.env[name]?.trim();
   if (!value) throw new Error('Missing required environment variable: ' + name);
   return value;
 }
 
-function optionalSnowflake(name) {
-  const value = process.env[name]?.trim();
-  if (!value) return null;
-  if (!/^\d{17,20}$/.test(value)) {
+function snowflake(name, fallback) {
+  const value = process.env[name]?.trim() || fallback;
+  if (!/^\\d{17,20}$/.test(value)) {
     throw new Error(name + ' must be a valid Discord snowflake ID.');
   }
   return value;
@@ -18,12 +22,9 @@ function optionalSnowflake(name) {
 
 export const config = Object.freeze({
   token: required('DISCORD_TOKEN'),
-  clientId: required('CLIENT_ID'),
-  guildId: optionalSnowflake('GUILD_ID'),
-  ownerId: optionalSnowflake('BOT_OWNER_ID'),
+  clientId: snowflake('CLIENT_ID', DEFAULT_CLIENT_ID),
+  guildId: snowflake('GUILD_ID', DEFAULT_GUILD_ID),
+  ownerId: snowflake('BOT_OWNER_ID', DEFAULT_OWNER_ID),
   databasePath: path.resolve(process.env.DATABASE_PATH?.trim() || './data/braf-role-manager.sqlite')
 });
 
-if (!/^\d{17,20}$/.test(config.clientId)) {
-  throw new Error('CLIENT_ID must be a valid Discord application ID.');
-}
