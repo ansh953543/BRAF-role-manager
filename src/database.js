@@ -34,6 +34,9 @@ const selectMigration = db.prepare(
 const updateMigrationStatement = db.prepare(
   'UPDATE role_migrations SET status = ?, updated_at = ?, summary_json = ? WHERE id = ? AND guild_id = ?'
 );
+const claimMigrationStatement = db.prepare(
+  "UPDATE role_migrations SET status = 'running', updated_at = ? WHERE id = ? AND guild_id = ? AND started_by = ? AND status = 'preview'"
+);
 
 function decode(row) {
   if (!row) return null;
@@ -55,6 +58,11 @@ export function createMigration({ id, guildId, startedBy, summary }) {
 
 export function getMigration(id, guildId) {
   return decode(selectMigration.get(id, guildId));
+}
+
+export function claimMigration({ id, guildId, startedBy }) {
+  const result = claimMigrationStatement.run(new Date().toISOString(), id, guildId, startedBy);
+  return result.changes === 1;
 }
 
 export function updateMigration({ id, guildId, status, summary }) {
