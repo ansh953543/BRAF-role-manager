@@ -1,14 +1,16 @@
 # BRAF Role Manager
 
-Discord bot for controlled BRAF role administration and Roblox group verification.
+Discord bot for controlled BRAF role administration and automatic Roblox group verification.
 
 ## Features
-- Owner-restricted BRAF Personnel migration with preview and confirmation.
-- `/verify-roblox` checks the invoking Discord member's RoWifi-linked Roblox account against BRAF Roblox group 14839702.
+- On startup, scans all existing human members in the configured BRAF Discord server.
+- Automatically checks every new human member when they join.
+- Uses the member's RoWifi-linked Roblox account and checks membership in Roblox group 14839702.
 - Confirmed group members receive `Roblox Verified` and have `Unverified` removed.
-- A successful membership response with no matching membership receives `Unverified` and has `Roblox Verified` removed.
-- API errors, permission failures, missing links, malformed responses, and rate limits make no verification role changes.
+- Members confirmed not to be in the group receive `Unverified` and have `Roblox Verified` removed.
+- Missing RoWifi links, API errors, rate limits, malformed responses, and permission failures are treated as unknown; verification roles are not changed.
 - Role uniqueness, bot permissions, and role hierarchy are checked before role updates.
+- Owner-restricted BRAF Personnel migration with preview and confirmation.
 
 ## Required Railway variables
 - `DISCORD_TOKEN`
@@ -19,13 +21,11 @@ Discord bot for controlled BRAF role administration and Roblox group verificatio
 
 Never commit API keys or bot tokens. Keep SQLite on the persistent Railway volume.
 
-## RoWifi API
-Uses RoWifi API v3: `GET /guilds/{guild.id}/members/{user.id}` with `Authorization: Bot TOKEN`, which returns the guild-scoped linked Roblox ID.
-
 ## Commands
 - `/status`
-- `/verify-roblox`
 - `/migration-status` (owner only)
 - `/migration-preview` (owner only)
 - `/migration-confirm migration_id:<id>` (owner only)
 - `/help`
+
+There is no player-run verification command. Automatic verification starts when the bot is ready and runs for new joins.
