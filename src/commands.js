@@ -141,10 +141,10 @@ export async function handleCommand(interaction, client) {
       if (role.id !== migration.summary.role_id || role.managed || role.position >= me.roles.highest.position) {
         throw new Error('The role configuration or hierarchy changed since preview. Run migration-preview again.');
       }
+      const currentMembers = await guild.members.fetch();
       if (!claimMigration({ id: migrationId, guildId: guild.id, startedBy: interaction.user.id })) {
         throw new Error('This preview was already confirmed or is no longer available. Create a fresh preview.');
       }
-      const currentMembers = await guild.members.fetch();
       let added = 0;
       let skipped = 0;
       let failed = 0;
