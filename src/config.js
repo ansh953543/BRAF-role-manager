@@ -14,7 +14,7 @@ function required(name) {
 
 function snowflake(name, fallback) {
   const value = process.env[name]?.trim() || fallback;
-  if (!/^\\d{17,20}$/.test(value)) {
+  if (!/^\d{17,20}$/.test(value)) {
     throw new Error(name + ' must be a valid Discord snowflake ID.');
   }
   return value;
