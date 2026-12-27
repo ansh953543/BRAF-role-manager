@@ -24,13 +24,13 @@ async function requestJson(url, options, serviceName) {
 
 export async function verifyDiscordMember(discordId) {
   if (!config.rowifiApiKey || !config.robloxOpenCloudApiKey) throw new VerificationError('Both RoWifi and Roblox Open Cloud API keys are required.', 'not_configured');
-  if (!/^\\d{17,20}$/.test(discordId)) throw new VerificationError('Invalid Discord member ID.', 'invalid_id');
-  if (!/^\\d+$/.test(config.robloxGroupId)) throw new VerificationError('ROBLOX_GROUP_ID must contain digits only.', 'invalid_config');
+  if (!/^\d{17,20}$/.test(discordId)) throw new VerificationError('Invalid Discord member ID.', 'invalid_id');
+  if (!/^\d+$/.test(config.robloxGroupId)) throw new VerificationError('ROBLOX_GROUP_ID must contain digits only.', 'invalid_config');
   const rowifiUrl = ROWIFI_BASE + '/guilds/' + encodeURIComponent(config.guildId) + '/members/' + encodeURIComponent(discordId);
   const linked = await requestJson(rowifiUrl, { method: 'GET', headers: { Authorization: 'Bot ' + config.rowifiApiKey, Accept: 'application/json' } }, 'RoWifi');
   if (!linked || String(linked.discord_id) !== discordId || String(linked.guild_id) !== config.guildId) throw new VerificationError('RoWifi returned account data that did not match this Discord server/member. No roles were changed.', 'identity_mismatch');
   const robloxId = String(linked.roblox_id ?? '');
-  if (!/^\\d+$/.test(robloxId)) throw new VerificationError('RoWifi did not return a valid linked Roblox account. No roles were changed.', 'not_linked');
+  if (!/^\d+$/.test(robloxId)) throw new VerificationError('RoWifi did not return a valid linked Roblox account. No roles were changed.', 'not_linked');
   const url = new URL(ROBLOX_BASE + '/groups/' + encodeURIComponent(config.robloxGroupId) + '/memberships');
   url.searchParams.set('maxPageSize', '10');
   url.searchParams.set('filter', "user == 'users/" + robloxId + "'");
