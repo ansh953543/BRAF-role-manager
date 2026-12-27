@@ -25,9 +25,17 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_role_migrations_guild_created ON role_mi
 const latestMigration = db.prepare(
   'SELECT id, status, started_by, created_at, updated_at, summary_json FROM role_migrations WHERE guild_id = ? ORDER BY created_at DESC LIMIT 1'
 );
+const insertMigration = db.prepare(
+  'INSERT INTO role_migrations (id, guild_id, status, started_by, created_at, updated_at, summary_json) VALUES (?, ?, ?, ?, ?, ?, ?)'
+);
+const selectMigration = db.prepare(
+  'SELECT id, guild_id, status, started_by, created_at, updated_at, summary_json FROM role_migrations WHERE id = ? AND guild_id = ?'
+);
+const updateMigration = db.prepare(
+  'UPDATE role_migrations SET status = ?, updated_at = ?, summary_json = ? WHERE id = ? AND guild_id = ?'
+);
 
-export function getLatestMigration(guildId) {
-  const row = latestMigration.get(guildId);
+function decode(row) {
   if (!row) return null;
   let summary = {};
   try { summary = JSON.parse(row.summary_json); }
@@ -35,6 +43,26 @@ export function getLatestMigration(guildId) {
   return { ...row, summary };
 }
 
+export function getLatestMigration(guildId) {
+  return decode(latestMigration.get(guildId));
+}
+
+export function createMigration({ id, guildId, startedBy, summary }) {
+  const now = new Date().toISOString();
+  insertMigration.run(id, guildId, 'preview', startedBy, now, now, JSON.stringify(summary));
+  return getMigration(id, guildId);
+}
+
+export function getMigration(id, guildId) {
+  return decode(selectMigration.get(id, guildId));
+}
+
+export function updateMigration({ id, guildId, status, summary }) {
+  updateMigration.run(status, new Date().toISOString(), JSON.stringify(summary), id, guildId);
+  return getMigration(id, guildId);
+}
+
 export function closeDatabase() {
   if (db.open) db.close();
 }
+
