@@ -10,7 +10,7 @@ function required(name) {
 function optionalSnowflake(name) {
   const value = process.env[name]?.trim();
   if (!value) return null;
-  if (!/^\\d{17,20}$/.test(value)) {
+  if (!/^\d{17,20}$/.test(value)) {
     throw new Error(name + ' must be a valid Discord snowflake ID.');
   }
   return value;
@@ -24,6 +24,6 @@ export const config = Object.freeze({
   databasePath: path.resolve(process.env.DATABASE_PATH?.trim() || './data/braf-role-manager.sqlite')
 });
 
-if (!/^\\d{17,20}$/.test(config.clientId)) {
+if (!/^\d{17,20}$/.test(config.clientId)) {
   throw new Error('CLIENT_ID must be a valid Discord application ID.');
 }
