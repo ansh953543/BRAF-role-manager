@@ -70,8 +70,14 @@ export async function handleCommand(interaction, client) {
       '• Status: ' + latest.status,
       '• Started by: <@' + latest.started_by + '>',
       '• Created: ' + latest.created_at,
-      '• Updated: ' + latest.updated_at
-    ].join('\n') : 'No role migrations have been recorded yet.';
+      '• Updated: ' + latest.updated_at,
+      '• Planned additions: ' + (latest.summary.planned_additions ?? 'Not available'),
+      '• Processed: ' + (latest.summary.processed_member_ids?.length ?? 0),
+      '• Added: ' + (latest.summary.added ?? 0),
+      '• Skipped: ' + (latest.summary.skipped ?? 0),
+      '• Failed: ' + (latest.summary.failed ?? 0),
+      latest.summary.recovery_note || ''
+    ].filter(Boolean).join('\n') : 'No role migrations have been recorded yet.';
     await interaction.reply({ content, flags: MessageFlags.Ephemeral });
     return;
   }
