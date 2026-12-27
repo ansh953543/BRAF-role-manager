@@ -1,15 +1,36 @@
+import { randomUUID } from 'node:crypto';
 import { SlashCommandBuilder, MessageFlags } from 'discord.js';
 import { config } from './config.js';
-import { db, getLatestMigration } from './database.js';
+import { db, getLatestMigration, createMigration, getMigration, updateMigration } from './database.js';
+
+const PERSONNEL_ROLE_NAME = 'BRAF Personnel';
 
 export const commandDefinitions = [
   new SlashCommandBuilder().setName('status').setDescription('Show BRAF Role Manager health and readiness.'),
   new SlashCommandBuilder().setName('migration-status').setDescription('Show the latest BRAF role migration status (bot owner only).'),
+  new SlashCommandBuilder().setName('migration-preview').setDescription('Preview adding BRAF Personnel to members (bot owner only).'),
+  new SlashCommandBuilder().setName('migration-confirm').setDescription('Confirm a previously previewed personnel-role migration (bot owner only).')
+    .addStringOption(option => option.setName('migration_id').setDescription('The ID returned by migration-preview.').setRequired(true)),
   new SlashCommandBuilder().setName('help').setDescription('Show available BRAF Role Manager commands.')
 ].map(command => command.toJSON());
 
 function isOwner(interaction) {
   return Boolean(config.ownerId && interaction.user.id === config.ownerId);
+}
+
+function findUniqueRole(guild, roleName) {
+  const matches = guild.roles.cache.filter(role => role.name === roleName);
+  if (matches.size !== 1) {
+    throw new Error(matches.size === 0
+      ? 'Could not find the exact role named ' + roleName + '.'
+      : 'More than one role is named ' + roleName + '. Rename duplicates so the role name is unique.');
+  }
+  return matches.first();
+}
+
+function requireAdminContext(interaction) {
+  if (!isOwner(interaction)) throw new Error('Only the configured BRAF bot owner can use this command.');
+  if (!interaction.guild || !interaction.guild.members.me) throw new Error('This command must be used inside the configured BRAF server.');
 }
 
 export async function handleCommand(interaction, client) {
@@ -29,8 +50,8 @@ export async function handleCommand(interaction, client) {
         '• WebSocket: ' + latency,
         '• Database: ' + (db.open ? 'Connected' : 'Unavailable'),
         '• Latest migration: ' + (latest ? latest.status : 'None recorded'),
-        '• RoWifi integration: Not connected yet',
-        '• Bulk role changes: Disabled in this foundation build'
+        '• Personnel role migration: Preview and owner confirmation enabled',
+        '• Roblox verification: Not connected; no verification decisions will be made'
       ].join('\n'),
       flags: MessageFlags.Ephemeral
     });
@@ -55,17 +76,122 @@ export async function handleCommand(interaction, client) {
     return;
   }
 
+  if (interaction.commandName === 'migration-preview') {
+    try {
+      requireAdminContext(interaction);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const guild = interaction.guild;
+      const me = guild.members.me;
+      if (!me.permissions.has('ManageRoles')) throw new Error('The bot is missing the Manage Roles permission.');
+      const role = findUniqueRole(guild, PERSONNEL_ROLE_NAME);
+      if (role.managed || role.position >= me.roles.highest.position) {
+        throw new Error('The BRAF Personnel role is managed or is not below the bot role. Move the bot role above it.');
+      }
+      const members = await guild.members.fetch();
+      const missing = members.filter(member => !member.roles.cache.has(role.id));
+      const migrationId = randomUUID();
+      const summary = {
+        operation: 'add_personnel_role_only',
+        role_id: role.id,
+        role_name: role.name,
+        scanned: members.size,
+        already_had_role: members.size - missing.size,
+        planned_member_ids: [...missing.keys()],
+        planned_additions: missing.size,
+        note: 'This stage only adds BRAF Personnel. It does not remove Roblox Verified or assign Unverified because Roblox group membership is not yet connected.'
+      };
+      createMigration({ id: migrationId, guildId: guild.id, startedBy: interaction.user.id, summary });
+      await interaction.editReply({
+        content: [
+          '**BRAF Personnel — Migration Preview**',
+          '• Members scanned (including bots): ' + members.size,
+          '• Already have role: ' + summary.already_had_role,
+          '• Planned additions: ' + missing.size,
+          '• Role matched: ' + role.name + ' (`' + role.id + '`)',
+          '',
+          '**No roles have been changed.**',
+          'To apply this exact preview, run `/migration-confirm` with migration ID:',
+          '`' + migrationId + '`',
+          '',
+          'Roblox Verified and Unverified roles are deliberately untouched until a reliable Roblox membership check is connected.'
+        ].join('\n')
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error.';
+      if (interaction.deferred || interaction.replied) await interaction.editReply({ content: 'Migration preview failed: ' + message });
+      else await interaction.reply({ content: 'Migration preview failed: ' + message, flags: MessageFlags.Ephemeral });
+    }
+    return;
+  }
+
+  if (interaction.commandName === 'migration-confirm') {
+    try {
+      requireAdminContext(interaction);
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const guild = interaction.guild;
+      const migrationId = interaction.options.getString('migration_id', true).trim();
+      const migration = getMigration(migrationId, guild.id);
+      if (!migration) throw new Error('Migration ID not found for this server. Run migration-preview again.');
+      if (migration.status !== 'preview') throw new Error('This preview is no longer available. Current status: ' + migration.status);
+      if (migration.started_by !== interaction.user.id) throw new Error('Only the owner who created this preview can confirm it.');
+      if (migration.summary.operation !== 'add_personnel_role_only') throw new Error('Unsupported migration operation.');
+      const me = guild.members.me;
+      if (!me.permissions.has('ManageRoles')) throw new Error('The bot is missing the Manage Roles permission.');
+      const role = findUniqueRole(guild, PERSONNEL_ROLE_NAME);
+      if (role.id !== migration.summary.role_id || role.managed || role.position >= me.roles.highest.position) {
+        throw new Error('The role configuration or hierarchy changed since preview. Run migration-preview again.');
+      }
+      updateMigration({ id: migrationId, guildId: guild.id, status: 'running', summary: migration.summary });
+      let added = 0;
+      let skipped = 0;
+      let failed = 0;
+      const failures = [];
+      for (const memberId of migration.summary.planned_member_ids) {
+        try {
+          const member = await guild.members.fetch(memberId).catch(() => null);
+          if (!member || member.roles.cache.has(role.id)) { skipped += 1; continue; }
+          await member.roles.add(role, 'BRAF Personnel migration confirmed by server owner');
+          added += 1;
+        } catch (error) {
+          failed += 1;
+          if (failures.length < 10) failures.push(memberId + ': ' + (error instanceof Error ? error.message : 'Unknown error'));
+        }
+      }
+      const finalSummary = { ...migration.summary, added, skipped, failed, failures };
+      updateMigration({ id: migrationId, guildId: guild.id, status: failed ? 'failed' : 'completed', summary: finalSummary });
+      await interaction.editReply({
+        content: [
+          '**BRAF Personnel migration finished**',
+          '• Successfully added: ' + added,
+          '• Skipped (left server or already had role): ' + skipped,
+          '• Failed: ' + failed,
+          '• Migration ID: `' + migrationId + '`',
+          failed ? 'Some members could not be updated. Check bot permissions and `/migration-status` before retrying.' : 'All planned additions were processed.',
+          failures.length ? 'First errors: ' + failures.join(' | ') : ''
+        ].filter(Boolean).join('\n')
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error.';
+      if (interaction.deferred || interaction.replied) await interaction.editReply({ content: 'Migration confirmation failed: ' + message });
+      else await interaction.reply({ content: 'Migration confirmation failed: ' + message, flags: MessageFlags.Ephemeral });
+    }
+    return;
+  }
+
   if (interaction.commandName === 'help') {
     await interaction.reply({
       content: [
         '**BRAF Role Manager commands**',
         '• `/status` — bot health and readiness',
-        '• `/migration-status` — latest migration record (owner only)',
+        '• `/migration-status` — latest migration state (owner only)',
+        '• `/migration-preview` — preview BRAF Personnel additions (owner only)',
+        '• `/migration-confirm` — apply a saved preview (owner only)',
         '• `/help` — this command list',
         '',
-        'Bulk role-changing commands are not enabled yet.'
+        'Roblox verification role changes are not enabled until a reliable membership lookup is connected.'
       ].join('\n'),
       flags: MessageFlags.Ephemeral
     });
   }
 }
+
