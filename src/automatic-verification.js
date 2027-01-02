@@ -3,9 +3,12 @@ import { verifyDiscordMember, VerificationError } from './verification.js';
 
 const VERIFIED_ROLE_NAME = 'Roblox Verified';
 const UNVERIFIED_ROLE_NAME = 'Unverified';
+const MEMBERSHIP_CHECK_INTERVAL_MS = 45_000;
 const queued = new Map();
 let queueTail = Promise.resolve();
 let initialScanStarted = false;
+let membershipMonitorStarted = false;
+let membershipScanRunning = false;
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -102,4 +105,42 @@ export async function startInitialVerificationScan(client) {
     totals[outcome] = (totals[outcome] || 0) + 1;
   }
   console.log('[auto-verify] Initial scan finished: ' + JSON.stringify(totals));
+}
+
+export function startMembershipMonitoring(client) {
+  if (membershipMonitorStarted) return;
+  membershipMonitorStarted = true;
+  console.log('[membership-monitor] Started; verified members will be rechecked every 45 seconds.');
+
+  const runScan = async () => {
+    if (membershipScanRunning) {
+      console.warn('[membership-monitor] Previous scan is still running; this interval is skipped to avoid overlapping API requests.');
+      return;
+    }
+    membershipScanRunning = true;
+    try {
+      const guild = await client.guilds.fetch(config.guildId);
+      const roles = getRoles(guild);
+      const members = [...guild.members.cache.values()].filter(member =>
+        !member.user.bot && member.roles.cache.has(roles.verified.id)
+      );
+      const totals = { checked: 0, unavailable: 0, failed: 0, skipped: 0 };
+      console.log('[membership-monitor] Checking ' + members.length + ' currently verified members.');
+      for (const member of members) {
+        const outcome = await enqueueAutomaticVerification(member, '45-second-membership-monitor');
+        if (outcome === 'verified' || outcome === 'unverified') totals.checked += 1;
+        else totals[outcome] = (totals[outcome] || 0) + 1;
+      }
+      console.log('[membership-monitor] Scan finished: ' + JSON.stringify(totals));
+    } catch (error) {
+      console.error('[membership-monitor] Scan could not complete; no bulk role changes were made:', error);
+    } finally {
+      membershipScanRunning = false;
+    }
+  };
+
+  const timer = setInterval(() => {
+    runScan().catch(error => console.error('[membership-monitor] Unexpected scan error:', error));
+  }, MEMBERSHIP_CHECK_INTERVAL_MS);
+  timer.unref?.();
 }
