@@ -4,6 +4,9 @@ import { verifyDiscordMember, VerificationError } from './verification.js';
 const VERIFIED_ROLE_NAME = 'Roblox Verified';
 const UNVERIFIED_ROLE_NAME = 'Unverified';
 const MEMBERSHIP_CHECK_INTERVAL_MS = 45_000;
+const EXEMPT_USER_IDS = new Set([
+  '1488618038638153821',
+]);
 const queued = new Map();
 let queueTail = Promise.resolve();
 let initialScanStarted = false;
@@ -39,6 +42,11 @@ function getRoles(guild) {
 
 async function processMember(member, source) {
   if (!member || member.user.bot || member.guild.id !== config.guildId) return 'skipped';
+  if (EXEMPT_USER_IDS.has(member.id)) {
+    console.log('[auto-verify] Exempt user skipped; no role changes will be made (' + source + ').');
+    return 'skipped';
+  }
+
   let result;
   try {
     result = await verifyDiscordMember(member.id);
