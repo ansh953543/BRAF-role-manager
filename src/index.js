@@ -2,7 +2,7 @@ import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { config } from './config.js';
 import { db, closeDatabase, markInterruptedMigrations } from './database.js';
 import { handleCommand } from './commands.js';
-import { enqueueAutomaticVerification, startInitialVerificationScan } from './automatic-verification.js';
+import { enqueueAutomaticVerification, startInitialVerificationScan, startMembershipMonitoring } from './automatic-verification.js';
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers]
@@ -17,7 +17,9 @@ client.once(Events.ClientReady, readyClient => {
   console.log('[ready] Logged in as ' + readyClient.user.tag);
   console.log('[ready] Guild restriction: ' + (config.guildId || 'not configured'));
   console.log('[ready] Database: ' + (db.open ? 'ready' : 'unavailable'));
-  startInitialVerificationScan(readyClient).catch(error => console.error('[auto-verify] Initial scan could not start:', error));
+  startInitialVerificationScan(readyClient)
+    .then(() => startMembershipMonitoring(readyClient))
+    .catch(error => console.error('[auto-verify] Initial scan or membership monitor could not start:', error));
 });
 
 client.on(Events.GuildMemberAdd, member => {
